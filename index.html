@@ -1,0 +1,224 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>PSI Readings — data.gov.sg</title>
+<style>
+  :root{
+    --bg:#0f172a;           /* page bg */
+    --card:#111827;         /* card bg */
+    --muted:#9ca3af;
+    --text:#e5e7eb;
+    --accent:#60a5fa;       /* blue */
+    --ok:#34d399;           /* green */
+    --warn:#fbbf24;         /* amber */
+    --err:#f87171;          /* red */
+    --border:#1f2937;
+    --row:#0b1224;
+  }
+  *{box-sizing:border-box}
+  body{
+    margin:0; padding:32px;
+    font-family: ui-sans-serif,system-ui,-apple-system,Segoe UI,Roboto,Arial;
+    background: radial-gradient(1200px 600px at 20% -10%, #1e293b 0%, #0f172a 45%) no-repeat, var(--bg);
+    color:var(--text);
+  }
+  .wrap{max-width:1080px; margin:0 auto;}
+  header{
+    display:flex; align-items:flex-end; gap:16px; flex-wrap:wrap;
+    padding-bottom:12px; border-bottom:1px solid #1e293b; margin-bottom:18px;
+  }
+  h1{
+    margin:0;
+    font-size: clamp(20px, 3.5vw, 28px);
+    letter-spacing:.3px;
+    background: linear-gradient(90deg,#a5b4fc,#60a5fa 60%,#34d399);
+    -webkit-background-clip:text; background-clip:text; color:transparent;
+  }
+  .meta, .source{color:var(--muted); font-size:14px}
+  .meta b{color:#d1d5db}
+  .source a{color:#a5b4fc; text-decoration:none; border-bottom:1px dashed #6366f1}
+  .card{
+    background: linear-gradient(180deg, rgba(255,255,255,.03), transparent 60%) , var(--card);
+    border:1px solid var(--border);
+    border-radius:18px; padding:18px 18px 12px; box-shadow: 0 10px 30px rgba(0,0,0,.35);
+  }
+  .status{
+    display:inline-flex; align-items:center; gap:6px;
+    font-size:12px; padding:4px 10px; border-radius:999px; border:1px solid #1f2937;
+    background:#0b1224; color:#cbd5e1;
+  }
+  .status.ok{border-color:#064e3b; color:#86efac}
+  .status.bad{border-color:#7f1d1d; color:#fecaca}
+  .error{
+    display:none; margin:10px 0 0; padding:10px 12px; border-radius:12px;
+    background:#2b1618; border:1px solid #7f1d1d; color:#fecaca;
+  }
+
+  /* table */
+  .table-wrap{overflow:auto; margin-top:12px; border-radius:14px; border:1px solid #1f2937}
+  table{border-collapse:separate; border-spacing:0; width:100%; min-width:720px; background:#0a1020}
+  thead th{
+    position:sticky; top:0; z-index:1;
+    background:#0c1330; color:#cbd5e1;
+    text-transform:uppercase; letter-spacing:.06em;
+    font-weight:600; font-size:12px;
+    padding:12px 10px; border-bottom:1px solid #1f2937;
+  }
+  tbody td{
+    padding:12px 10px; text-align:center; font-variant-numeric: tabular-nums;
+    border-bottom:1px solid #111827;
+  }
+  tbody tr:nth-child(odd){ background: var(--row) }
+  tbody tr:hover{ background:#111b36 }
+  tbody td:first-child{ text-align:left; color:#e2e8f0; font-weight:500 }
+  caption{
+    caption-side:bottom; color:#94a3b8; font-size:12px; padding:10px 4px 0;
+  }
+
+  /* tiny helper */
+  .pill{display:inline-block; padding:2px 8px; border-radius:999px; font-size:12px; border:1px solid #1f2937; color:#cbd5e1}
+  .pill.blue{border-color:#1e3a8a; background:#0b1224}
+  .skeleton{
+    border-radius:10px; height:220px; background:linear-gradient(90deg,#0e162c 25%,#132044 37%,#0e162c 63%); background-size:400% 100%;
+    animation: shimmer 1.2s infinite;
+    border:1px solid #1f2937; margin-top:12px;
+  }
+  @keyframes shimmer{0%{background-position:100% 0}100%{background-position:0 0}}
+</style>
+</head>
+<body>
+  <div class="wrap">
+    <header>
+      <h1>Singapore PSI Readings</h1>
+      <span id="apiStatus" class="status">Checking…</span>
+    </header>
+
+    <div class="card">
+      <div class="source">Source: <a href="https://api.data.gov.sg/v1/environment/psi" target="_blank" rel="noopener">api.data.gov.sg/v1/environment/psi</a></div>
+      <div class="meta" id="metaInfo" style="margin-top:6px;">Timestamp: —</div>
+
+      <div id="errorMsg" class="error"></div>
+
+      <div id="skeleton" class="skeleton"></div>
+      <div class="table-wrap" id="tableWrap" style="display:none;">
+        <table id="psiTable">
+          <thead>
+            <tr>
+              <th>Reading</th>
+              <th>North</th>
+              <th>South</th>
+              <th>East</th>
+              <th>West</th>
+              <th>Central</th>
+            </tr>
+          </thead>
+          <tbody id="psiBody"></tbody>
+          <caption>12 readings × 5 regions (latest available)</caption>
+        </table>
+      </div>
+      <div style="margin-top:10px">
+        <span class="pill blue">Auto refresh on load</span>
+      </div>
+    </div>
+  </div>
+
+<script>
+(async function () {
+
+  const regions = ["north", "south", "east", "west", "central"];
+
+  const readingKeys = [
+    "o3_sub_index",
+    "pm10_twenty_four_hourly",
+    "pm10_sub_index",
+    "co_sub_index",
+    "pm25_twenty_four_hourly",
+    "so2_sub_index",
+    "co_eight_hour_max",
+    "no2_one_hour_max",
+    "so2_twenty_four_hourly",
+    "pm25_sub_index",
+    "o3_eight_hour_max",
+    "psi_twenty_four_hourly"
+  ];
+
+  const el = {
+    meta: document.getElementById("metaInfo"),
+    err: document.getElementById("errorMsg"),
+    body: document.getElementById("psiBody"),
+    tableWrap: document.getElementById("tableWrap"),
+    skeleton: document.getElementById("skeleton"),
+    status: document.getElementById("apiStatus"),
+  };
+
+  async function fetchPSI() {
+    const url = "https://api.data.gov.sg/v1/environment/psi";
+    const resp = await fetch(url);
+    if (!resp.ok) throw new Error("HTTP " + resp.status);
+    return resp.json();
+  }
+
+  function latestItem(json) {
+    if (!json?.items?.length) return null;
+    return json.items[json.items.length - 1];
+  }
+
+  function paintStatus(s) {
+    el.status.textContent = "API: " + s;
+    el.status.classList.toggle("ok", s === "healthy");
+    el.status.classList.toggle("bad", s !== "healthy");
+  }
+
+  function renderTable(readings) {
+    el.body.innerHTML = "";
+    readingKeys.forEach(key => {
+      const tr = document.createElement("tr");
+      const name = document.createElement("td");
+      name.textContent = key;
+      tr.appendChild(name);
+
+      const vals = readings?.[key] || {};
+      regions.forEach(r => {
+        const td = document.createElement("td");
+        const v = vals[r];
+        td.textContent = (v == null ? "—" : v);
+
+        if (typeof v === "number") {
+          if (v >= 100) td.style.color = "var(--warn)";
+          if (v >= 200) td.style.color = "var(--err)";
+          if (v < 100) td.style.color = "var(--ok)";
+        }
+        tr.appendChild(td);
+      });
+      el.body.appendChild(tr);
+    });
+  }
+
+  try {
+    const json = await fetchPSI();
+    const status = json?.api_info?.status || "unknown";
+    paintStatus(status);
+
+    const item = latestItem(json);
+    if (!item) throw new Error("No PSI items today.");
+
+    el.meta.innerHTML = `Timestamp: <b>${item.timestamp || "—"}</b> | API status: <b>${status}</b>`;
+
+    renderTable(item.readings || {});
+
+  
+    el.skeleton.style.display = "none";
+    el.tableWrap.style.display = "block";
+  } catch (e) {
+    el.skeleton.style.display = "none";
+    el.err.style.display = "block";
+    el.err.textContent = "Failed to load PSI data: " + e.message;
+    paintStatus("error");
+    console.error(e);
+  }
+})();
+</script>
+</body>
+</html>
